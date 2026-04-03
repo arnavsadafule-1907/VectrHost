@@ -1,0 +1,77 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile and subscription data",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "plan": { "type": "string", "enum": ["Grass", "Stone", "Diamond"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "plan"]
+    },
+    "Server": {
+      "title": "Server",
+      "description": "Minecraft server instance metadata",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "name": { "type": "string" },
+        "status": { "type": "string", "enum": ["online", "offline", "starting", "stopping"] },
+        "ip": { "type": "string" },
+        "version": { "type": "string" },
+        "ram": { 
+          "type": "object",
+          "properties": {
+            "used": { "type": "number" },
+            "total": { "type": "number" }
+          }
+        },
+        "cpu": { "type": "number" },
+        "storage": { "type": "number" },
+        "players": {
+          "type": "object",
+          "properties": {
+            "current": { "type": "integer" },
+            "max": { "type": "integer" }
+          }
+        },
+        "location": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "uptime": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerUid", "name", "status", "ip", "version", "ram", "cpu", "storage", "players", "location", "createdAt"]
+    },
+    "Log": {
+      "title": "Log",
+      "description": "Console log entry",
+      "type": "object",
+      "properties": {
+        "serverId": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "type": { "type": "string", "enum": ["info", "warn", "error", "chat"] },
+        "message": { "type": "string" }
+      },
+      "required": ["serverId", "timestamp", "message"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": "User",
+      "description": "User profile documents"
+    },
+    "/servers/{serverId}": {
+      "schema": "Server",
+      "description": "Server metadata documents"
+    },
+    "/servers/{serverId}/logs/{logId}": {
+      "schema": "Log",
+      "description": "Server console logs"
+    }
+  }
+}

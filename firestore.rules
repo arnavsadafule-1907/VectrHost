@@ -1,0 +1,147 @@
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {uid}
+// Fields:
+//   - uid: string (required) - Firebase Auth UID
+//   - displayName: string (optional) - User's display name
+//   - email: string (required) - User's email address
+//   - plan: string (required) - Subscription plan (Grass, Stone, Diamond)
+//   - createdAt: timestamp (required) - Account creation time
+//
+// Collection: servers
+// Document ID: {serverId}
+// Fields:
+//   - id: string (required) - Server ID
+//   - ownerUid: string (required) - UID of the server owner
+//   - name: string (required) - Server name
+//   - status: string (required) - Server status (online, offline, etc.)
+//   - ip: string (required) - Server IP address
+//   - version: string (required) - Minecraft version
+//   - ram: number (required) - RAM in GB
+//   - cpu: number (required) - CPU cores
+//   - storage: number (required) - Storage in GB
+//   - playersCurrent: number (required) - Current player count
+//   - playersMax: number (required) - Max player count
+//   - createdAt: timestamp (required) - Server creation time
+//
+// Collection: servers/{serverId}/logs
+// Document ID: {logId}
+// Fields:
+//   - serverId: string (required) - ID of the parent server
+//   - timestamp: timestamp (required) - Log entry time
+//   - type: string (required) - Log type (info, warn, error, chat)
+//   - message: string (required) - Log message
+//
+// ===============================================================
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        ((exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin') ||
+          (request.auth.token.email == "arnav.sadafule@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasRequiredFields(['uid', 'email', 'plan', 'createdAt']) &&
+             data.uid is string && data.uid == request.auth.uid &&
+             isValidEmail(data.email) &&
+             data.plan in ['Grass', 'Stone', 'Diamond'] &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidServer(data) {
+      return hasRequiredFields(['id', 'ownerUid', 'name', 'status', 'ip', 'version', 'ram', 'cpu', 'storage', 'players', 'location', 'createdAt']) &&
+             data.id is string &&
+             data.ownerUid is string && data.ownerUid == request.auth.uid &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.status in ['online', 'offline', 'starting', 'stopping'] &&
+             data.ip is string &&
+             data.version is string &&
+             data.ram is map && 
+             data.ram.used is number && data.ram.total is number && data.ram.total > 0 &&
+             data.cpu is number && data.cpu >= 0 &&
+             data.storage is number && data.storage > 0 &&
+             data.players is map &&
+             data.players.current is number && data.players.max is number &&
+             data.location is string &&
+             data.createdAt is timestamp &&
+             (!('tags' in data) || data.tags is list) &&
+             (!('uptime' in data) || data.uptime is string) &&
+             (!('history' in data) || data.history is list);
+    }
+
+    function isValidLog(data) {
+      return hasRequiredFields(['serverId', 'timestamp', 'type', 'message']) &&
+             data.serverId is string &&
+             data.timestamp is timestamp &&
+             data.type in ['info', 'warn', 'error', 'chat'] &&
+             data.message is string && data.message.size() < 5000;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data) && 
+                      request.resource.data.uid == resource.data.uid &&
+                      request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    match /servers/{serverId} {
+      allow read: if isAuthenticated() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && isValidServer(request.resource.data);
+      allow update: if isAuthenticated() && (resource.data.ownerUid == request.auth.uid || isAdmin()) && 
+                      isValidServer(request.resource.data) &&
+                      request.resource.data.ownerUid == resource.data.ownerUid &&
+                      request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAuthenticated() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+      match /logs/{logId} {
+        allow read: if isAuthenticated() && (get(/databases/$(database)/documents/servers/$(serverId)).data.ownerUid == request.auth.uid || isAdmin());
+        allow create: if isAuthenticated() && (get(/databases/$(database)/documents/servers/$(serverId)).data.ownerUid == request.auth.uid || isAdmin()) && isValidLog(request.resource.data);
+      }
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
